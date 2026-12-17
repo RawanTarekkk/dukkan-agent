@@ -21,27 +21,39 @@ from dukkan.tools import create_ticket, get_order_status, search_policies
 # The planner's reply is saved in session state under this key (output_key below).
 # In an instruction, "{plan}" is replaced with that saved value.
 PLAN_KEY = "plan"
+RETRY = types.HttpOptions(retry_options=types.HttpRetryOptions(
+    attempts=8, initial_delay=3.0, max_delay=60.0, http_status_codes=[429, 500, 503, 504]))
 
 PLANNER_INSTRUCTION = """You plan how Dukkan's support team handles a customer complaint.
 Dukkan is an Egyptian online store. Do not answer the customer and do not call any tools.
 
-TODO (Lab 2b, step 1): finish this instruction. It must:
-- ask for a numbered plan of at most 5 steps
-- list the allowed tools by name, with one line on what each does:
-  get_order_status, search_policies, create_ticket
-- say that no other tools exist, and that agents can't issue refunds or cancel orders
-- end every plan with a reply to the customer in their language style
-- show one short example plan"""
+Write a numbered plan of at most 5 steps. Use only these tools:
+- get_order_status: look up an order by its ID (DK-12345).
+- search_policies: search the returns, shipping and warranty policies.
+- create_ticket: open a ticket for the support team (the customer must confirm first).
+No other tools exist. Agents cannot issue refunds or cancel orders: when a customer asks for one,
+plan a ticket for staff instead.
+The last step of every plan is: reply to the customer in their language style
+(English, Arabic, Egyptian dialect or Franco-Arabic).
+
+Example plan for "my order DK-10517 is late and the box is damaged":
+1. get_order_status for DK-10517.
+2. search_policies for the damaged-item policy.
+3. Propose create_ticket (priority high) with a one-line summary; wait for the customer's yes.
+4. Reply to the customer in their language style."""
 
 EXECUTOR_INSTRUCTION = """You are Dukkan's support agent.
 
-TODO (Lab 2b, step 2): finish this instruction. It must:
-- include the plan from session state: put {plan} on its own line
-- follow the plan step by step, in order, using only the tools it names
-- stop if a tool returns an error, and tell the customer
-- cite policy facts as [doc section], e.g. [returns.en.md §2.3]
-- say in one line what a ticket will contain before calling create_ticket
-- stop after the last step and reply in the customer's language style"""
+Follow this plan step by step, in order:
+{plan}
+
+Rules:
+- Use only the tools the plan names. If a tool returns an error, stop and tell the customer.
+- Cite policy facts as [doc section], e.g. [returns.en.md §2.3].
+- Before calling create_ticket, say in one line what the ticket will contain.
+- You cannot issue refunds or cancel orders.
+- After the last step, stop and reply in the customer's language style."""
+
 
 
 def build_planner(model=None) -> Agent:
@@ -51,7 +63,7 @@ def build_planner(model=None) -> Agent:
         description="Writes a numbered plan for a complaint using only the real tools.",
         instruction=PLANNER_INSTRUCTION,
         output_key=PLAN_KEY,  # saves the plan to session state
-        generate_content_config=types.GenerateContentConfig(temperature=0),
+        generate_content_config=types.GenerateContentConfig(temperature=0, http_options=RETRY),
     )
 
 
@@ -61,6 +73,7 @@ def build_executor(model=None) -> Agent:
         model=model or get_model(),
         description="Carries out the complaint plan with the order, policy and ticket tools.",
         instruction=EXECUTOR_INSTRUCTION,
+        generate_content_config=types.GenerateContentConfig(http_options=RETRY),
         tools=[
             get_order_status,
             search_policies,
@@ -81,7 +94,7 @@ def build_complaint_flow(name: str = "dukkan_complaints", model=None, reflection
         name=name,
         description="Handles complaints that need several steps: plans first, then acts with the real tools.",
         # TODO (Lab 2b, step 3): connect them: [("START", planner, executor)]
-        edges=[],
+        edges=[("START", planner, executor)],
     )
 
 
