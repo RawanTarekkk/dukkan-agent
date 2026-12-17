@@ -1,4 +1,12 @@
-"""Lab 1c: the Dukkan support agent."""
+"""Lab 1c: the Dukkan support agent.
+
+Three tools:
+- get_order_status: read-only lookup in the order database
+- get_return_policy: read-only policy text (Session 2 replaces this with RAG)
+- create_ticket: writes a record, so ADK asks the customer to confirm first
+
+The step limit comes from ADK_MAX_LLM_CALLS in .env (see .env.example).
+"""
 from google.adk import Agent
 from google.adk.tools import FunctionTool
 from google.genai import types
